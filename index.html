@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>CBDB 历史人物分析</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        body { font-family: "Microsoft YaHei", sans-serif; background: #f4f4f4; padding: 20px; margin: 0; }
+        .container { max-width: 1400px; margin: 0 auto; }
+        
+        /* 搜索区域 */
+        .box { background: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+        .row { display: flex; gap: 20px; }
+        .col { flex: 1; height: 650px; }
+        
+        input { padding: 12px; width: 300px; font-size: 16px; border: 1px solid #ddd; border-radius: 4px; outline: none; }
+        input:focus { border-color: #3498db; }
+        button { padding: 12px 25px; background: #3498db; color: white; border: none; cursor: pointer; border-radius: 4px; font-size: 16px; font-weight: bold; }
+        button:hover { background: #2980b9; }
+        
+        /* 人物卡片 */
+        .cards-area { display: flex; gap: 15px; margin-top: 15px; flex-wrap: wrap; }
+        .p-card { background: #fafafa; padding: 15px; border-radius: 6px; flex: 1; border-left: 5px solid #ccc; min-width: 300px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .p-title { font-size: 20px; font-weight: bold; }
+        .p-life { font-size: 14px; color: #888; margin-left: 5px; }
+        .p-info { margin-top: 10px; font-size: 14px; line-height: 1.8; color: #333; }
+        .p-info b { color: #555; }
+        
+        /* 图表容器 */
+        #map { background: #eee; border-radius: 6px; }
+        #net { border-radius: 6px; background: #fff; }
+        
+        .my-label { background: rgba(255,255,255,0.9); border: 1px solid #333; font-weight: bold; font-size: 12px; padding: 2px 5px; border-radius: 3px; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1 style="color:#2c3e50; text-align:center;">🔭 CBDB 历史人物全息分析</h1>
+        
+        <div class="box">
+            <form method="POST" style="margin-bottom: 15px; display:flex; align-items:center; gap:10px;">
+                <input type="text" name="search_name" value="{{ search_value }}" placeholder="请输入姓名 (如: 李白, 蘇軾)...">
+                <button type="submit">查询</button>
+            </form>
+
+            <div class="cards-area">
+                {% for c in cards %}
+                <div class="p-card" style="border-left-color: {{ c.color }}">
+                    <div style="border-bottom: 1px dashed #ddd; padding-bottom: 10px;">
+                        <span class="p-title" style="color: {{ c.color }}">{{ c.name }}</span>
+                        <span class="p-life">({{ c.life }})</span>
+                    </div>
+                    <div class="p-info">
+                        <b>籍贯：</b>{{ c.native }}<br>
+                        <b>官职：</b>{{ c.offices }}<br>
+                        <b>著作：</b><span style="color: #e67e22;">{{ c.writings }}</span>
+                    </div>
+                </div>
+                {% else %}
+                <div style="color:#999; padding: 10px;">暂无数据，请输入人名进行搜索。</div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="box col">
+                <h3 style="margin-top:0; border-left:4px solid #e74c3c; padding-left:10px;">🌏 宦游轨迹 (动态演示)</h3>
+                <div id="map" style="height: 90%;"></div>
+            </div>
+            
+            <div class="box col">
+                <h3 style="margin-top:0; border-left:4px solid #3498db; padding-left:10px;">🕸️ 社会关系网络</h3>
+                <div id="net" style="height: 90%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ================== 1. 地图逻辑 ==================
+        var map = L.map('map').setView([34, 108], 4);
+        L.tileLayer('https://webrd02.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', { attribution: '高德地图' }).addTo(map);
+
+        var traces = {{ traces | tojson }};
+
+        // 轨迹绘制函数
+        traces.forEach(t => {
+            if(!t.points.length) return;
+            
+            // 底层连线
+            var pathLine = L.polyline([], {color: t.color, weight: 3}).addTo(map);
+            var i = 0;
+            
+            // 逐点动画
+            function drawNext() {
+                if (i >= t.points.length) {
+                    pathLine.bindTooltip(t.name, {permanent: true, direction: 'center', className:'my-label'}).openTooltip();
+                    return;
+                }
+                
+                var p = t.points[i];
+                var latlng = [p.lat, p.lng];
+                
+                L.circleMarker(latlng, {
+                    color: '#fff', fillColor: t.color, fillOpacity: 0.9, radius: 5, weight: 1
+                }).addTo(map).bindPopup(`<b>${p.year}</b><br>${p.name}`);
+                
+                pathLine.addLatLng(latlng);
+                i++;
+                setTimeout(drawNext, 400); // 400ms 一个点
+            }
+            drawNext();
+        });
+        
+        if(traces.length && traces[0].points.length) {
+            map.setView([traces[0].points[0].lat, traces[0].points[0].lng], 5);
+        }
+
+        // ================== 2. 关系图逻辑 (✅ 颜色修正版) ==================
+        var netData = {{ net | tojson }};
+        var netDom = document.getElementById('net');
+        
+        if (netData && netData.nodes && netData.nodes.length > 0) {
+            var myChart = echarts.init(netDom);
+            
+            // 🔥 配色定义：Index 0=红, 1=绿, 2=蓝
+            // 对应 Categories: 0=核心, 1=亲属, 2=社会关联
+            var colorList = ['#d63031', '#2ecc71', '#3498db']; 
+
+            var option = {
+                color: colorList, // 全局颜色映射
+                tooltip: { formatter: '{b}: {c}' },
+                legend: { 
+                    data: ['核心', '亲属', '社会关联'], 
+                    bottom: 0,
+                    textStyle: { fontSize: 12 }
+                },
+                series: [{
+                    type: 'graph',
+                    layout: 'force',
+                    roam: true,
+                    label: { 
+                        show: true, 
+                        position: 'right',
+                        fontSize: 12
+                    },
+                    draggable: true,
+                    categories: [
+                        {name: '核心'}, 
+                        {name: '亲属'},   // Category 1 -> Green
+                        {name: '社会关联'} // Category 2 -> Blue (您要求的)
+                    ],
+                    data: netData.nodes.map(n => ({
+                        name: n.name,
+                        value: n.val, 
+                        category: n.category,
+                        symbolSize: n.category === 0 ? 35 : 18,
+                        // 强制指定颜色，防止 ECharts 自动分配错
+                        itemStyle: { 
+                            color: n.category === 0 ? '#d63031' : (n.category === 1 ? '#2ecc71' : '#3498db') 
+                        }
+                    })),
+                    links: netData.links,
+                    force: { 
+                        repulsion: 300, 
+                        edgeLength: 100,
+                        layoutAnimation: false // 静止不乱动
+                    },
+                    lineStyle: {
+                        opacity: 0.5,
+                        width: 1.5,
+                        curveness: 0.1
+                    }
+                }]
+            };
+            myChart.setOption(option);
+            
+            // 点击跳转
+            myChart.on('click', function(p){
+                if(p.dataType==='node' && p.data.category !== 0) {
+                    window.location.href = "/?search_name="+encodeURIComponent(p.name);
+                }
+            });
+        } else {
+            netDom.innerHTML = "<div style='display:flex;justify-content:center;align-items:center;height:100%;color:#999;flex-direction:column;'><i class='fa-solid fa-circle-exclamation' style='font-size:30px;margin-bottom:10px;'></i>暂无关系数据</div>";
+        }
+        
+        window.onresize = function() { myChart && myChart.resize(); map.invalidateSize(); };
+    </script>
+</body>
+</html>
